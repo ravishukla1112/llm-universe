@@ -119,12 +119,14 @@
   const LABEL_FONT = '-apple-system, "Segoe UI", Roboto, Arial, sans-serif';
   function placeContinentLabels() {
     const { K, cnt, tot } = continentGrid(), G2 = GRID * GRID, cellW = 2 * S / GRID;
-    const px = Math.pow(2, z0), SIZE = 13, PAD = 6;
+    const px = Math.pow(2, z0), SIZE = FILM ? 11 : 13, PAD = 6;
+    const lb = D.labelBounds;                                  // film mode: keep names inside the frame
     const ctx = document.createElement('canvas').getContext('2d');
     ctx.font = `700 ${SIZE}px ${LABEL_FONT}`;                   // measure the real rendered width of each line
     const sizes = new Uint32Array(K); for (let i = 0; i < D.n; i++) sizes[D.continent[i]]++;
     const placed = [], out = new Array(K);
-    const free = (b) => !placed.some((p) => b[0] < p[2] && b[2] > p[0] && b[1] < p[3] && b[3] > p[1]);
+    const inside = (b) => !lb || (b[0] >= lb[0] && b[1] >= lb[1] && b[2] <= lb[2] && b[3] <= lb[3]);
+    const free = (b) => inside(b) && !placed.some((p) => b[0] < p[2] && b[2] > p[0] && b[1] < p[3] && b[3] > p[1]);
     const orderK = [...Array(K).keys()].sort((a, b) => sizes[b] - sizes[a]);
     for (const k of orderK) {
       const lines = wrap(D.continents[k].label.toUpperCase());
@@ -157,6 +159,7 @@
           if (free(box(x, y))) { pos = [x, y]; break; }
         }
         if (!pos) pos = [cx, cy];
+        if (lb) pos = [Math.max(lb[0] + wW / 2, Math.min(lb[2] - wW / 2, pos[0])), Math.max(lb[1] + hW / 2, Math.min(lb[3] - hW / 2, pos[1]))];
       }
       placed.push(box(pos[0], pos[1]));
       out[k] = { pos, text: lines.join('\n') };
@@ -237,8 +240,8 @@
         parameters: normal }),
       // papers from the current quarter flash while the timeline plays
       // film mode: new papers glow softly in their own colour, so the continents stay readable
-      FILM ? new deck.ScatterplotLayer({ id: 'newest', data: pointData('flash'), radiusUnits: 'pixels', radiusScale: 1.6 * grow,
-        visible: state.playing, opacity: 0.55, extensions: [filterExt], filterRange: [[state.q - 0.5, state.q + 0.5], [0.5, 1]],
+      FILM ? new deck.ScatterplotLayer({ id: 'newest', data: pointData('flash'), radiusUnits: 'pixels', radiusScale: 1.25 * grow,
+        visible: state.playing, opacity: Math.min(0.5, 400 / Math.max(1, D.cum[state.q] - D.cum[state.q - 1] || 1)), extensions: [filterExt], filterRange: [[state.q - 0.5, state.q + 0.5], [0.5, 1]],
         parameters: additive })
       : new deck.ScatterplotLayer({ id: 'newest', data: pointData(null), radiusUnits: 'pixels', radiusScale: 1.8 * grow,
         visible: state.playing, extensions: [filterExt], filterRange: [[state.q - 0.5, state.q + 0.5], [0.5, 1]],
@@ -269,7 +272,7 @@
     const conts = D.continents.filter((c) => state.iso < 0 || c.continent === state.iso);
     out.push(new deck.TextLayer({ ...textBase, id: 'continents', data: conts, visible: rel < 1.0 && state.labelAlpha > 0,
       opacity: state.labelAlpha,
-      getPosition: (c) => D.contLabel[c.continent].pos, getText: (c) => D.contLabel[c.continent].text, getSize: 13,
+      getPosition: (c) => D.contLabel[c.continent].pos, getText: (c) => D.contLabel[c.continent].text, getSize: FILM ? 11 : 13,
       lineHeight: 1.2, getColor: (c) => [...D.rgb[c.continent].map((v) => Math.round(v + (255 - v) * 0.55)), 255], fontWeight: 700,
       outlineWidth: 5, outlineColor: [3, 4, 9, 255], getTextAnchor: 'middle',
       getAlignmentBaseline: 'center', pickable: false, updateTriggers: { getColor: state.iso } }));
@@ -565,7 +568,7 @@
       show(D.qmin, 600);
     };
     const play = () => {
-      $('filmHint').style.display = 'none';
+      $('filmHint').style.display = 'none'; document.body.style.cursor = 'none';
       if (!started) { started = true; state.playing = true; timer = setTimeout(next, 1400); return; }  // brief hold on 2017
       if (state.q >= D.qmax) { reset(); started = true; state.playing = true; timer = setTimeout(next, 1400); return; }
       if (state.playing) { state.playing = false; clearTimeout(timer); render(); }
@@ -587,6 +590,9 @@
       const b = setupFilmPage();
       z0 = Math.log2(Math.min(b.w - 30, b.h - FILM_TOP - FILM_BOTTOM - 30) / (1.7 * S));
       target[1] = -(FILM_BOTTOM - FILM_TOP) / 2 / Math.pow(2, z0);      // centre the map between title and counter
+      const px = Math.pow(2, z0), m = 10;
+      D.labelBounds = [target[0] - (b.w / 2 - m) / px, target[1] - (b.h / 2 - FILM_BOTTOM - 4) / px,
+                       target[0] + (b.w / 2 - m) / px, target[1] + (b.h / 2 - FILM_TOP) / px];
       state.labelAlpha = 0;
     } else {
       z0 = Math.log2(Math.min(window.innerWidth - 320, window.innerHeight) / (2.15 * S));
@@ -611,7 +617,7 @@
         else if (id === 'org') showPaper(info.object);
         else if (id === 'points') showPaper(info.index);
       },
-      getCursor: ({ isHovering, isDragging }) => (isDragging ? 'grabbing' : isHovering ? 'pointer' : 'grab'),
+      getCursor: ({ isHovering, isDragging }) => (FILM ? 'none' : isDragging ? 'grabbing' : isHovering ? 'pointer' : 'grab'),
       layers: [],
     });
     $('subtitle').textContent = `${fmt(D.n)} papers on large language models · ${D.topics.length} topics · ${D.continents.length} continents`;
