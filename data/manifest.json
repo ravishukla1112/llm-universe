@@ -1,0 +1,107 @@
+{
+ "title": "LLM Universe",
+ "points": 150596,
+ "layout": {
+  "position": {
+   "offset": 0,
+   "dtype": "float32",
+   "length": 301192
+  },
+  "quarter": {
+   "offset": 1204768,
+   "dtype": "uint8",
+   "length": 150596
+  },
+  "topic": {
+   "offset": 1355364,
+   "dtype": "uint16",
+   "length": 150596
+  },
+  "continent": {
+   "offset": 1656556,
+   "dtype": "uint8",
+   "length": 150596
+  },
+  "pct": {
+   "offset": 1807152,
+   "dtype": "uint8",
+   "length": 150596
+  },
+  "flags": {
+   "offset": 1957748,
+   "dtype": "uint8",
+   "length": 150596
+  }
+ },
+ "quarter_base": "2000Q1 = 0",
+ "pct_scale": "0-255 = share of (quarter x subfield) cohort with fewer citations",
+ "flags": {
+  "rising_star": 1,
+  "landmark": 2,
+  "prehistory": 4,
+  "self_published": 8
+ },
+ "meta_chunk": 10000,
+ "meta_fields": [
+  "title",
+  "year",
+  "authors",
+  "institutions",
+  "cites",
+  "doi",
+  "work_id"
+ ],
+ "config": {
+  "topics": {
+   "min_cluster_size": 80,
+   "min_samples": 10,
+   "method": "leaf"
+  },
+  "n_continents": 16,
+  "continent_space": "map",
+  "continent_names": {
+   "0": "Medicine & Health",
+   "1": "Agents, Code & Cybersecurity",
+   "2": "AI, Mind & Society",
+   "3": "Prompting & Model Reliability",
+   "4": "LLMs in Industry & Infrastructure",
+   "5": "Education",
+   "6": "Reasoning & Reinforcement Learning",
+   "7": "Embodied & Multimodal AI",
+   "8": "Law, Scholarship & Text Forensics",
+   "9": "Retrieval, RAG & Knowledge Graphs",
+   "10": "Efficiency: Fine-tuning, Compression & Inference",
+   "11": "Creative Work & Human-AI Collaboration",
+   "12": "Security, Privacy & Attacks",
+   "13": "Speech, Dialogue & Affect",
+   "14": "Science: Biology, Chemistry & Materials",
+   "15": "Recommender Systems & E-commerce"
+  },
+  "suspect_mean_pct": 0.1,
+  "noise_knn": 15,
+  "label_terms": 8,
+  "cohort_min": 30,
+  "rising": {
+   "min_year": 2025,
+   "min_pct": 0.95,
+   "min_cites": 10
+  },
+  "landmarks_top": 50,
+  "momentum": {
+   "recent": [
+    "2026Q1",
+    "2026Q4"
+   ],
+   "prior": [
+    "2025Q1",
+    "2025Q4"
+   ],
+   "min_size": 100,
+   "min_prior": 20
+  },
+  "void_grid": 256,
+  "void_min_cells": 12,
+  "meta_chunk": 10000
+ },
+ "created_utc": "2026-12-21T20:15:18Z"
+}

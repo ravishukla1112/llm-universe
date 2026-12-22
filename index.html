@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM Universe</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map"></div>
+
+<header id="title">
+  <h1>LLM Universe</h1>
+  <p id="subtitle">Loading the universe…</p>
+</header>
+
+<aside id="sidebar">
+  <div class="search">
+    <input id="search" type="search" placeholder="Search topics or paper titles…" autocomplete="off">
+    <div id="results"></div>
+  </div>
+
+  <section>
+    <h2>Continents</h2>
+    <ul id="legend"></ul>
+    <p class="hint">Click a continent to isolate it; click again to show all.</p>
+  </section>
+
+  <section>
+    <h2>Filters</h2>
+    <label class="toggle"><input type="checkbox" id="peerOnly"> Peer-reviewed venues only</label>
+    <label class="toggle"><input type="checkbox" id="risingOnly"> Rising stars only</label>
+    <label class="toggle"><input type="checkbox" id="hideSuspect" checked> Hide suspect topics</label>
+    <label class="toggle"><input type="checkbox" id="showGaps"> Show sparse regions (gaps)</label>
+    <label class="select">Organisation
+      <select id="org"><option value="">None</option></select>
+    </label>
+  </section>
+
+  <section class="about">
+    <h2>How to read it</h2>
+    <p>Each dot is a paper about large language models, placed by the meaning of its title and abstract (SPECTER2 → UMAP). Nearby dots are about similar things.</p>
+    <p><b>Brightness</b> = citations compared with papers from the same quarter and field, so a young paper can shine as brightly as an old one.</p>
+    <p><b>Rising stars</b>: 2025–26 papers in the top 5% of their cohort. <b>Self-published</b>: Zenodo, OSF and similar repositories, without peer review.</p>
+    <p class="source">Data: OpenAlex (CC0), keyword "large language models", English, with abstracts.</p>
+  </section>
+</aside>
+
+<aside id="panel" hidden>
+  <button id="panelClose" aria-label="Close">×</button>
+  <div id="panelBody"></div>
+</aside>
+
+<div id="timebar">
+  <button id="play" aria-label="Play">▶</button>
+  <input id="time" type="range" min="0" max="0" value="0">
+  <span id="timeLabel"></span>
+</div>
+
+<div id="tooltip" hidden></div>
+<div id="loading">Loading 150,000 papers…</div>
+
+<script src="vendor/deckgl-8.9.36.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
