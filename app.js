@@ -14,11 +14,14 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   const state = {
-    q: 0, playing: false, iso: -1, org: '', peerOnly: false, risingOnly: false, hideSuspect: true, showGaps: false,
+    q: 0, playing: false, labelAlpha: 1, iso: -1, org: '', peerOnly: false, risingOnly: false, hideSuspect: true, showGaps: false,
     hover: -1, pinned: -1,
   };
   let D = {};                            // loaded data
   let deckgl, viewState, z0;
+  // Film mode for screen recording: ?film (full window), ?film=square (1:1) or ?film=vertical (4:5)
+  const FILM_PARAM = new URLSearchParams(location.search).get('film');
+  const FILM = FILM_PARAM !== null;
   const metaCache = new Map();
 
   // ------------------------------------------------------------------ load
@@ -164,16 +167,17 @@
 
   function buildColors() {
     const { n, continent, pct, flags } = D;
-    const fill = new Uint8Array(n * 4), glow = new Uint8Array(n * 4), radius = new Float32Array(n);
+    const fill = new Uint8Array(n * 4), glow = new Uint8Array(n * 4), flash = new Uint8Array(n * 4), radius = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const p = pct[i] / 255, [r, g, b] = D.rgb[continent[i]] || [200, 200, 200];
       const w = p > 0.9 ? (p - 0.9) * 5 : 0;                               // top papers drift toward white
       fill[i * 4] = Math.min(255, r + (255 - r) * w); fill[i * 4 + 1] = Math.min(255, g + (255 - g) * w);
       fill[i * 4 + 2] = Math.min(255, b + (255 - b) * w); fill[i * 4 + 3] = 26 + 190 * p * p;
       glow[i * 4] = r; glow[i * 4 + 1] = g; glow[i * 4 + 2] = b; glow[i * 4 + 3] = p > 0.97 ? 14 : 0;
+      flash[i * 4] = r; flash[i * 4 + 1] = g; flash[i * 4 + 2] = b; flash[i * 4 + 3] = 150;
       radius[i] = 0.9 + 1.6 * p + (flags[i] & FLAG.rising ? 0.8 : 0);
     }
-    Object.assign(D, { fill, glow, radius });
+    Object.assign(D, { fill, glow, flash, radius });
   }
 
   function buildTime() {
@@ -232,7 +236,11 @@
         visible: !!state.org, getFillColor: [120, 135, 170, 10], extensions: [filterExt], filterRange: range,
         parameters: normal }),
       // papers from the current quarter flash while the timeline plays
-      new deck.ScatterplotLayer({ id: 'newest', data: pointData(null), radiusUnits: 'pixels', radiusScale: 1.8 * grow,
+      // film mode: new papers glow softly in their own colour, so the continents stay readable
+      FILM ? new deck.ScatterplotLayer({ id: 'newest', data: pointData('flash'), radiusUnits: 'pixels', radiusScale: 1.6 * grow,
+        visible: state.playing, opacity: 0.55, extensions: [filterExt], filterRange: [[state.q - 0.5, state.q + 0.5], [0.5, 1]],
+        parameters: additive })
+      : new deck.ScatterplotLayer({ id: 'newest', data: pointData(null), radiusUnits: 'pixels', radiusScale: 1.8 * grow,
         visible: state.playing, extensions: [filterExt], filterRange: [[state.q - 0.5, state.q + 0.5], [0.5, 1]],
         parameters: additive, getFillColor: [255, 255, 255, 220] }),
     ];
@@ -259,7 +267,8 @@
     const textBase = { fontFamily: '-apple-system, "Segoe UI", Roboto, Arial, sans-serif', characterSet: 'auto',
       fontSettings: sdf, outlineWidth: 3, outlineColor: [5, 7, 13, 230], billboard: true };
     const conts = D.continents.filter((c) => state.iso < 0 || c.continent === state.iso);
-    out.push(new deck.TextLayer({ ...textBase, id: 'continents', data: conts, visible: rel < 1.0,
+    out.push(new deck.TextLayer({ ...textBase, id: 'continents', data: conts, visible: rel < 1.0 && state.labelAlpha > 0,
+      opacity: state.labelAlpha,
       getPosition: (c) => D.contLabel[c.continent].pos, getText: (c) => D.contLabel[c.continent].text, getSize: 13,
       lineHeight: 1.2, getColor: (c) => [...D.rgb[c.continent].map((v) => Math.round(v + (255 - v) * 0.55)), 255], fontWeight: 700,
       outlineWidth: 5, outlineColor: [3, 4, 9, 255], getTextAnchor: 'middle',
@@ -463,21 +472,136 @@
     let deb = 0; $('search').addEventListener('input', (e) => { clearTimeout(deb); deb = setTimeout(() => search(e.target.value), 200); });
   }
 
+
+  // ------------------------------------------------------------------ film mode (for recording videos)
+  const MILESTONES = {                // quarter index (2000 Q1 = 0) -> caption
+    69: 'Jun 2017 · The Transformer paper, “Attention Is All You Need”',
+    81: 'May 2020 · GPT-3 shows few-shot learning',
+    91: 'Nov 2022 · ChatGPT launches',
+    92: 'Mar 2023 · GPT-4 is released',
+  };
+  const FILM_TOP = 78, FILM_BOTTOM = 160;           // room for the title above and the counter below
+
+  function filmBox() {
+    const W = window.innerWidth, H = window.innerHeight, m = 12;
+    const aspect = FILM_PARAM === 'square' ? 1 : FILM_PARAM === 'vertical' ? 0.8 : 0;
+    if (!aspect) return { x: 0, y: 0, w: W, h: H };
+    const h = Math.min(H - 2 * m, (W - 2 * m) / aspect), w = h * aspect;
+    return { x: (W - w) / 2, y: (H - h) / 2, w, h };
+  }
+
+  function setupFilmPage() {
+    const b = filmBox();
+    document.head.insertAdjacentHTML('beforeend', `<style>
+      #sidebar, #timebar, #panel, #tooltip { display: none !important; }
+      #map { inset: auto; left: ${b.x}px; top: ${b.y}px; width: ${b.w}px; height: ${b.h}px; }
+      #title { top: ${b.y + 20}px; left: ${b.x + b.w / 2}px; }
+      #title h1 { font-size: ${Math.round(Math.min(30, b.w / 26))}px; }
+      #filmFrame { position: absolute; left: ${b.x - 1}px; top: ${b.y - 1}px; width: ${b.w + 2}px; height: ${b.h + 2}px;
+        border: 1px solid rgba(150,175,220,0.10); pointer-events: none; display: ${FILM_PARAM ? 'block' : 'none'}; }
+      #filmCounter { position: absolute; left: ${b.x}px; width: ${b.w}px; top: ${b.y + b.h - FILM_BOTTOM + 6}px;
+        text-align: center; pointer-events: none; text-shadow: 0 0 18px #000; }
+      #filmYear { font-size: ${Math.round(Math.min(64, b.w / 13))}px; font-weight: 200; letter-spacing: 0.08em; color: #f2f5ff;
+        line-height: 1; font-variant-numeric: tabular-nums; }
+      #filmCount { margin-top: 6px; font-size: ${Math.round(Math.min(18, b.w / 46))}px; color: #aab6d0; letter-spacing: 0.04em;
+        font-variant-numeric: tabular-nums; }
+      #filmCaption { position: absolute; left: ${b.x}px; width: ${b.w}px; top: ${b.y + b.h - FILM_BOTTOM - 30}px; text-align: center;
+        font-size: ${Math.round(Math.min(17, b.w / 50))}px; color: #ffe2a8; opacity: 0; transition: opacity 0.5s;
+        pointer-events: none; text-shadow: 0 0 12px #000; padding: 0 16px; }
+      #filmCaption.on { opacity: 1; }
+      #filmUrl { margin-top: 10px; font-size: ${Math.round(Math.min(14, b.w / 60))}px; color: #8fb8ff; opacity: 0;
+        transition: opacity 1.2s; }
+      #filmUrl.on { opacity: 1; }
+      #filmHint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+        background: rgba(5,7,13,0.55); color: #d7e0f0; font-size: 15px; letter-spacing: 0.05em; cursor: pointer; z-index: 5; }
+    </style>`);
+    document.body.insertAdjacentHTML('beforeend', `
+      <div id="filmFrame"></div>
+      <div id="filmCaption"></div>
+      <div id="filmCounter"><div id="filmYear"></div><div id="filmCount"></div>
+        <div id="filmUrl">ravishukla1112.github.io/llm-universe</div></div>
+      <div id="filmHint">Click or press Space to start · Space pauses · R restarts</div>`);
+    return b;
+  }
+
+  function startFilm() {
+    const step = (q) => (MILESTONES[q] ? 1600 : q < 92 ? 170 : 650);   // quick through the quiet years, slow from 2023
+    let timer = 0, shownCount = 0, raf = 0, started = false;
+    const setCount = (to, ms) => {                                       // counter rolls smoothly to the new total
+      cancelAnimationFrame(raf);
+      const from = shownCount, t0 = performance.now();
+      const tick = (t) => {
+        const k = Math.min(1, (t - t0) / ms); shownCount = Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3)));
+        $('filmCount').textContent = `${fmt(shownCount)} papers`;
+        if (k < 1) raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+    };
+    const show = (q, ms) => {
+      state.q = q; render();
+      $('filmYear').textContent = 2000 + Math.floor(q / 4);
+      setCount(D.cum[q], Math.max(120, ms * 0.9));
+      const cap = MILESTONES[q], el = $('filmCaption');
+      if (cap) { el.textContent = cap; el.classList.add('on'); } else el.classList.remove('on');
+    };
+    const finish = () => {
+      state.playing = false; render();
+      $('filmCaption').classList.remove('on');
+      $('filmYear').textContent = 'All time';
+      const t0 = performance.now();
+      const fade = (t) => { state.labelAlpha = Math.min(1, (t - t0) / 1500); render(); if (state.labelAlpha < 1) requestAnimationFrame(fade); };
+      requestAnimationFrame(fade);
+      setTimeout(() => $('filmUrl').classList.add('on'), 900);
+    };
+    const next = () => {
+      if (state.q >= D.qmax) { finish(); return; }
+      const q = state.q + 1, ms = step(q);
+      show(q, ms);
+      timer = setTimeout(next, ms);
+    };
+    const reset = () => {
+      clearTimeout(timer); state.playing = false; state.labelAlpha = 0;
+      $('filmUrl').classList.remove('on'); shownCount = 0;
+      show(D.qmin, 600);
+    };
+    const play = () => {
+      $('filmHint').style.display = 'none';
+      if (!started) { started = true; state.playing = true; timer = setTimeout(next, 1400); return; }  // brief hold on 2017
+      if (state.q >= D.qmax) { reset(); started = true; state.playing = true; timer = setTimeout(next, 1400); return; }
+      if (state.playing) { state.playing = false; clearTimeout(timer); render(); }
+      else { state.playing = true; next(); }
+    };
+    reset();
+    $('filmHint').addEventListener('click', play);
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') { e.preventDefault(); play(); }
+      if (e.key === 'r' || e.key === 'R') { reset(); started = false; $('filmHint').style.display = 'flex'; }
+    });
+  }
+
   // ------------------------------------------------------------------ start
   load().then(() => {
     filterValues();
-    z0 = Math.log2(Math.min(window.innerWidth - 320, window.innerHeight) / (2.15 * S));
+    let target = [0, 0, 0];
+    if (FILM) {
+      const b = setupFilmPage();
+      z0 = Math.log2(Math.min(b.w - 30, b.h - FILM_TOP - FILM_BOTTOM - 30) / (1.7 * S));
+      target[1] = -(FILM_BOTTOM - FILM_TOP) / 2 / Math.pow(2, z0);      // centre the map between title and counter
+      state.labelAlpha = 0;
+    } else {
+      z0 = Math.log2(Math.min(window.innerWidth - 320, window.innerHeight) / (2.15 * S));
+    }
     placeContinentLabels();
-    viewState = { target: [0, 0, 0], zoom: z0, minZoom: z0 - 1, maxZoom: z0 + 7 };
+    viewState = { target, zoom: z0, minZoom: z0 - 1, maxZoom: z0 + 7 };
     deckgl = new deck.Deck({
       parent: $('map'), views: new deck.OrthographicView({ flipY: false }), viewState,
-      controller: { inertia: true, scrollZoom: { speed: 0.02, smooth: true } },
+      controller: FILM ? false : { inertia: true, scrollZoom: { speed: 0.02, smooth: true } },
       onViewStateChange: ({ viewState: vs }) => {
         const zoomed = !viewState || Math.abs(vs.zoom - viewState.zoom) > 1e-3;
         viewState = vs; deckgl.setProps({ viewState });
         if (zoomed) render();
       },
-      onHover: showTooltip,
+      onHover: FILM ? null : showTooltip,
       onClick: (info) => {
         hideTip();
         if (!info.picked) return;
@@ -492,6 +616,7 @@
     });
     $('subtitle').textContent = `${fmt(D.n)} papers on large language models · ${D.topics.length} topics · ${D.continents.length} continents`;
     buildLegend(); wire(); updateTimeLabel(); render();
+    if (FILM) startFilm();
     $('loading').classList.add('gone');
     window.__universeReady = true;
     window.__universe = { flyTo, z0: () => z0, deck: deckgl, D };            // handy for testing / deep links
